@@ -32,7 +32,7 @@ from license_core import has_activation, save_activation, validate_license_key
 
 
 APP_TITLE = "直播录制切片助手"
-APP_VERSION = "2.2.2"
+APP_VERSION = "2.2.3"
 # 发布新版本时，把包含 {"version": "...", "url": "...", "notes": "..."} 的 JSON
 # 清单放到任意可公网访问的静态地址（OSS/CDN/GitHub 等），并把地址填到这里。
 # 留空表示跳过在线更新检查。
