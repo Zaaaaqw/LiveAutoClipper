@@ -1,0 +1,34 @@
+直播录制切片助手 - 初始化发布包使用说明
+
+1. 解压位置
+请把整个 LiveAutoClipper 文件夹解压到 G 盘根目录。
+正确路径应为：
+G:\LiveAutoClipper\直播录制切片助手.exe
+
+2. 第一次启动
+双击：
+G:\LiveAutoClipper\直播录制切片助手.exe
+
+第一次打开需要输入授权密钥。密钥由软件提供方单独发放。
+
+3. 导入直播间
+软件初始没有默认直播间。
+把抖音直播间链接粘贴到“直播间”输入框，然后点击“导入直播间”或直接点击“开始录制”。
+
+4. 常用文件夹
+录制文件：
+G:\LiveAutoClipper\records
+
+转写文稿：
+G:\LiveAutoClipper\transcripts
+
+剪辑成品：
+G:\LiveAutoClipper\clips
+
+合并文件：
+G:\LiveAutoClipper\merged
+
+5. 注意事项
+第一次转写可能需要下载语音识别模型，请保持网络可用。
+录制和转写期间不要关闭软件窗口。
+如果杀毒软件拦截，请允许本程序和 ffmpeg 运行。

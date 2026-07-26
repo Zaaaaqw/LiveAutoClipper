@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>直播录制切片助手</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="toast" id="toast" role="status" aria-live="polite">已更新</div>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="主导航">
+        <div class="brand">
+          <div class="brand-mark">LA</div>
+          <div>
+            <strong>LiveAuto</strong>
+            <span>Clipper</span>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" type="button" title="控制台">
+            <span class="nav-icon">⌂</span><span>控制台</span>
+          </button>
+          <button class="nav-item" type="button" title="录制文件">
+            <span class="nav-icon">▣</span><span>录制文件</span>
+          </button>
+          <button class="nav-item" type="button" title="文稿">
+            <span class="nav-icon">≡</span><span>文稿</span>
+          </button>
+          <button class="nav-item" type="button" title="剪辑">
+            <span class="nav-icon">✂</span><span>剪辑</span>
+          </button>
+          <button class="nav-item" type="button" title="授权">
+            <span class="nav-icon">◇</span><span>授权</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <span class="status-dot"></span>
+          <span>本机服务就绪</span>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">直播录制切片助手</p>
+            <h1>控制台</h1>
+          </div>
+          <div class="top-actions">
+            <button class="icon-button" type="button" title="打开目录">⌕</button>
+            <button class="icon-button" type="button" title="刷新状态" id="refresh-btn">↻</button>
+            <button class="primary-button" type="button" id="top-start">开始录制</button>
+          </div>
+        </header>
+
+        <section class="metrics-grid" aria-label="运行状态">
+          <article class="metric metric-live" id="status-card">
+            <span>录制状态</span>
+            <strong class="recording-text" id="record-state">待开始</strong>
+            <small id="record-desc">当前没有运行中的录制任务</small>
+            <div class="live-wave" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </article>
+          <article class="metric">
+            <span>当前直播间</span>
+            <strong id="current-room">未导入</strong>
+            <small>粘贴链接后写入 URL_config.ini</small>
+          </article>
+          <article class="metric">
+            <span>最新文稿</span>
+            <strong id="transcript-state">未生成</strong>
+            <small id="transcript-desc">转写完成后更新 transcripts</small>
+          </article>
+          <article class="metric">
+            <span>输出位置</span>
+            <strong>G:\LiveAutoClipper</strong>
+            <small>records / clips / merged</small>
+          </article>
+        </section>
+
+        <div class="main-grid">
+          <section class="panel primary-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>直播间</h2>
+                <p>支持抖音直播间链接，开始录制前会自动写入配置。</p>
+              </div>
+              <span class="badge neutral" id="room-badge">未保存</span>
+            </div>
+            <div class="input-row">
+              <label for="room-url">直播间链接</label>
+              <input id="room-url" type="url" placeholder="https://live.douyin.com/..." />
+              <button class="secondary-button" type="button" id="save-room">导入</button>
+            </div>
+            <div class="control-strip">
+              <button class="primary-button" type="button" id="start-record">开始录制</button>
+              <button class="danger-button" type="button" id="stop-record">停止录制</button>
+              <button class="secondary-button" type="button" id="full-transcribe">完整转写</button>
+              <button class="secondary-button" type="button" id="part-transcribe">分段转写</button>
+            </div>
+            <div class="session-strip">
+              <div class="session-chip"><span>质量</span><strong>原画</strong></div>
+              <div class="session-chip"><span>格式</span><strong>TS</strong></div>
+              <div class="session-chip"><span>分段</span><strong>1800 秒</strong></div>
+              <div class="session-chip"><span>线程</span><strong>3</strong></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>合并转写</h2>
+                <p>按日期和主播关键词合并多个录制片段。</p>
+              </div>
+              <span class="badge green">可用</span>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>日期</span>
+                <input type="date" value="2026-07-12" />
+              </label>
+              <label>
+                <span>主播关键词</span>
+                <input type="text" placeholder="硬核董同学" />
+              </label>
+            </div>
+            <button class="success-button full" type="button" id="merge-btn">合并并转写</button>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>剪辑</h2>
+                <p>从 latest_video.txt 指向的视频中导出片段。</p>
+              </div>
+              <span class="badge blue">MP4</span>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>开始时间</span>
+                <input type="text" value="00:00:00" />
+              </label>
+              <label>
+                <span>结束时间</span>
+                <input type="text" value="00:01:00" />
+              </label>
+            </div>
+            <div class="split-actions">
+              <button class="success-button" type="button" id="clip-btn">剪出片段</button>
+              <button class="secondary-button" type="button">打开 clips</button>
+            </div>
+          </section>
+
+          <section class="panel task-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>任务流水线</h2>
+                <p>把录制、转写、筛选、剪辑拆成可观察步骤。</p>
+              </div>
+              <span class="badge blue" id="pipeline-badge">待命</span>
+            </div>
+            <div class="progress-card">
+              <div class="progress-meta">
+                <span id="progress-label">等待任务</span>
+                <strong id="progress-percent">0%</strong>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="progress-fill"></div>
+              </div>
+            </div>
+            <ol class="step-list">
+              <li class="step active"><span>1</span><div><strong>导入直播间</strong><small>写入 URL_config.ini</small></div></li>
+              <li class="step"><span>2</span><div><strong>开始录制</strong><small>保存到 records</small></div></li>
+              <li class="step"><span>3</span><div><strong>合并转写</strong><small>生成 latest_timed_text.md</small></div></li>
+              <li class="step"><span>4</span><div><strong>剪出片段</strong><small>导出到 clips</small></div></li>
+            </ol>
+          </section>
+
+          <section class="panel file-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>文件入口</h2>
+                <p>常用输出目录和最近文件。</p>
+              </div>
+            </div>
+            <div class="file-list">
+              <button type="button"><span>records</span><small>录制原片</small><b>→</b></button>
+              <button type="button"><span>transcripts</span><small>转写文稿</small><b>→</b></button>
+              <button type="button"><span>merged</span><small>合并视频</small><b>→</b></button>
+              <button type="button"><span>clips</span><small>剪辑成品</small><b>→</b></button>
+            </div>
+          </section>
+
+          <section class="panel log-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>运行日志</h2>
+                <p>任务执行过程、错误和输出路径会显示在这里。</p>
+              </div>
+              <button class="secondary-button compact" type="button" id="clear-log">清空</button>
+            </div>
+            <pre id="log-output">&gt; 等待操作
+系统状态：就绪
+程序目录：G:\LiveAutoClipper</pre>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

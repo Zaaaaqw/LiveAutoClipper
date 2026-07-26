@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.buildvenv/
+
+# 构建与打包产物
+build/
+dist/
+work/
+outputs/
+**/release/*.exe
+**/release/log/
+**/installer/build/
+**/installer/dist/
+**/installer/assets/*.zip
+
+# 运行时残留
+*.pid
+*.log
+logs/
+
+# 本机敏感数据（任何情况下都不允许入库）
+credentials.dat
+activation.json
+used_keys.json
+cookies.txt
+latest_video.txt
+recording_session_start.txt

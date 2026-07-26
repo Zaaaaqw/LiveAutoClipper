@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>直播录制切片助手</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="toast" id="toast" role="status" aria-live="polite">已更新</div>
+    <div class="license-modal hidden" id="license-modal" role="dialog" aria-modal="true" aria-labelledby="license-title">
+      <div class="license-card">
+        <div class="panel-heading">
+          <div>
+            <h2 id="license-title">软件授权</h2>
+            <p>请输入授权密钥后继续使用。</p>
+          </div>
+          <span class="badge blue">KEY</span>
+        </div>
+        <label class="full-field">
+          <span>授权密钥</span>
+          <input id="license-key-input" type="password" autocomplete="off" placeholder="请输入密钥" />
+        </label>
+        <div class="license-message" id="license-message">未激活设备需要先完成授权。</div>
+        <div class="split-actions">
+          <button class="success-button" type="button" id="license-activate-btn">激活使用</button>
+          <button class="secondary-button" type="button" id="license-cancel-btn">稍后输入</button>
+        </div>
+      </div>
+    </div>
+    <div class="environment-modal hidden" id="environment-modal" role="dialog" aria-modal="true" aria-labelledby="environment-title">
+      <div class="environment-card">
+        <div class="panel-heading">
+          <div>
+            <h2 id="environment-title">首次运行环境安装</h2>
+            <p>正在创建独立 Python 环境并下载录制、转写依赖；下载缓存支持失败续装。</p>
+          </div>
+          <span class="badge blue" id="environment-percent">0%</span>
+        </div>
+        <div class="progress-card">
+          <div class="progress-meta">
+            <span id="environment-label">等待开始</span>
+            <strong id="environment-state">准备中</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="environment-progress-fill"></div>
+          </div>
+        </div>
+        <div class="environment-components" id="environment-components"></div>
+        <pre class="environment-log" id="environment-log">首次安装需要联网，已下载内容会保留在本机缓存，失败后点击重试即可继续。</pre>
+        <div class="split-actions">
+          <button class="success-button" type="button" id="environment-retry">开始安装</button>
+          <button class="secondary-button" type="button" id="environment-later">稍后处理</button>
+        </div>
+      </div>
+    </div>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="主导航">
+        <div class="brand">
+          <div class="brand-mark">LA</div>
+          <div>
+            <strong>LiveAuto</strong>
+            <span>Clipper</span>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" type="button" title="控制台" data-nav="dashboard">
+            <span class="nav-icon">⌂</span><span>控制台</span>
+          </button>
+          <button class="nav-item" type="button" title="主播管理" data-nav="streamers">
+            <span class="nav-icon">＋</span><span>主播管理</span>
+          </button>
+          <button class="nav-item" type="button" title="凭据配置" data-nav="credentials">
+            <span class="nav-icon">⌁</span><span>凭据配置</span>
+          </button>
+          <button class="nav-item" type="button" title="运行环境" data-nav="environment">
+            <span class="nav-icon">⚙</span><span>运行环境</span>
+          </button>
+          <button class="nav-item" type="button" title="录制文件" data-nav="records" data-folder="records">
+            <span class="nav-icon">▣</span><span>录制文件</span>
+          </button>
+          <button class="nav-item" type="button" title="文稿" data-nav="transcripts" data-folder="transcripts">
+            <span class="nav-icon">≡</span><span>文稿</span>
+          </button>
+          <button class="nav-item" type="button" title="剪辑" data-nav="clips">
+            <span class="nav-icon">✂</span><span>剪辑</span>
+          </button>
+          <button class="nav-item" type="button" title="授权" data-nav="license">
+            <span class="nav-icon">◇</span><span>授权</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <span class="status-dot"></span>
+          <span>本机服务就绪</span>
+          <span class="app-version" id="app-version"></span>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">直播录制切片助手</p>
+            <h1>控制台</h1>
+          </div>
+          <div class="top-actions">
+            <button class="icon-button" type="button" title="打开目录">⌕</button>
+            <button class="icon-button" type="button" title="刷新状态" id="refresh-btn">↻</button>
+            <button class="primary-button" type="button" id="top-start">开始录制</button>
+          </div>
+        </header>
+
+        <section class="metrics-grid" aria-label="运行状态">
+          <article class="metric metric-live" id="status-card">
+            <span>录制状态</span>
+            <strong class="recording-text" id="record-state">待开始</strong>
+            <small id="record-desc">当前没有运行中的录制任务</small>
+            <div class="live-wave" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </article>
+          <article class="metric">
+            <span>当前直播间</span>
+            <strong id="current-room">未导入</strong>
+            <small>粘贴链接后写入 URL_config.ini</small>
+          </article>
+          <article class="metric">
+            <span>最新文稿</span>
+            <strong id="transcript-state">未生成</strong>
+            <small id="transcript-desc">转写完成后更新 transcripts</small>
+          </article>
+          <article class="metric">
+            <span>输出位置</span>
+            <strong id="root-path">自动识别</strong>
+            <small>records / clips / merged</small>
+          </article>
+        </section>
+
+        <div class="main-grid">
+          <section class="panel primary-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>直播间</h2>
+                <p>支持抖音直播间链接，开始录制前会自动写入配置。</p>
+              </div>
+              <span class="badge neutral" id="room-badge">未保存</span>
+            </div>
+            <div class="input-row">
+              <label for="room-url">直播间链接</label>
+              <input id="room-url" type="url" placeholder="https://live.douyin.com/..." />
+              <button class="secondary-button" type="button" id="save-room">导入</button>
+            </div>
+            <div class="control-strip">
+              <button class="primary-button" type="button" id="start-record">开始录制</button>
+              <button class="danger-button" type="button" id="stop-record">停止录制</button>
+              <button class="secondary-button" type="button" id="full-transcribe">完整转写</button>
+              <button class="secondary-button" type="button" id="part-transcribe">分段转写</button>
+            </div>
+            <div class="session-strip">
+              <label class="session-chip">
+                <span>质量</span>
+                <select id="setting-quality">
+                  <option>原画</option>
+                  <option>超清</option>
+                  <option>高清</option>
+                  <option>标清</option>
+                  <option>流畅</option>
+                </select>
+              </label>
+              <label class="session-chip">
+                <span>格式</span>
+                <select id="setting-format">
+                  <option value="ts">TS</option>
+                  <option value="mkv">MKV</option>
+                  <option value="flv">FLV</option>
+                  <option value="mp4">MP4</option>
+                  <option value="mp3音频">MP3音频</option>
+                  <option value="m4a音频">M4A音频</option>
+                </select>
+              </label>
+              <label class="session-chip">
+                <span>分段 秒</span>
+                <input id="setting-segment" type="number" min="60" step="60" value="1800" />
+              </label>
+              <label class="session-chip">
+                <span>线程</span>
+                <input id="setting-threads" type="number" min="1" max="20" value="3" />
+              </label>
+            </div>
+            <button class="secondary-button full settings-save" type="button" id="save-record-settings">保存录制设置</button>
+          </section>
+
+          <section class="panel credential-panel" id="credential-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>抖音录制授权</h2>
+                <p>首次使用只需配置一次。Cookie 由 Windows 当前账户加密保存，不会上传到授权服务器。</p>
+              </div>
+              <span class="badge neutral" id="credential-status">未配置</span>
+            </div>
+            <div class="onboarding-steps">
+              <div><strong>1</strong><span>在电脑浏览器登录抖音</span></div>
+              <div><strong>2</strong><span>导出 Cookie 文件，或复制请求头中的完整 Cookie</span></div>
+              <div><strong>3</strong><span>在下方粘贴或导入，保存后即可录制</span></div>
+            </div>
+            <div class="douyin-cookie-form">
+              <label>
+                <span>抖音 Cookie</span>
+                <input id="douyin-cookie-value" type="password" autocomplete="off" placeholder="粘贴 Cookie: 后面的完整内容" />
+              </label>
+              <button class="success-button" type="button" id="save-douyin-cookie">保存 Cookie</button>
+              <button class="secondary-button" type="button" id="import-douyin-cookie">导入文件</button>
+              <input class="hidden-file-input" id="douyin-cookie-file" type="file" accept=".txt,.json,text/plain,application/json" />
+            </div>
+            <p class="credential-hint" id="douyin-cookie-hint">支持直接粘贴、Netscape cookies.txt、浏览器 Cookie JSON；保存后使用 Windows DPAPI 加密且不会回显。</p>
+            <details class="advanced-credentials">
+              <summary>其他平台 / 高级凭据</summary>
+              <div class="credential-guide">
+                <p><strong>Token：</strong>仅在对应平台要求时填写名称匹配的 token 或授权码字段。</p>
+                <p><strong>账号密码：</strong>选择同一平台的账号与密码字段，分别保存两次。</p>
+              </div>
+              <div class="credential-form">
+                <label>
+                  <span>配置字段</span>
+                  <select id="credential-field">
+                    <option value="">正在读取配置字段...</option>
+                  </select>
+                </label>
+                <label>
+                  <span>凭据内容</span>
+                  <input id="credential-value" type="password" autocomplete="off" placeholder="粘贴后保存" />
+                </label>
+              </div>
+              <div class="split-actions">
+                <button class="success-button" type="button" id="save-credential">保存字段</button>
+                <button class="danger-button" type="button" id="clear-credential">清除字段</button>
+                <button class="secondary-button" type="button" id="open-recorder-config">打开原始配置</button>
+              </div>
+              <p class="credential-hint" id="credential-hint">选择字段后输入内容。软件只显示是否已配置，不会回显原值。</p>
+            </details>
+          </section>
+
+          <section class="panel" id="streamer-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>主播管理</h2>
+                <p>保存常用直播间，一键套用到录制输入框。</p>
+              </div>
+              <span class="badge blue" id="streamer-count">0 个</span>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>主播名称</span>
+                <input id="streamer-name" type="text" placeholder="硬核董同学" />
+              </label>
+              <label>
+                <span>直播间链接</span>
+                <input id="streamer-url" type="url" placeholder="https://live.douyin.com/..." />
+              </label>
+            </div>
+            <button class="success-button full" type="button" id="save-streamer">保存主播</button>
+            <div class="streamer-list" id="streamer-list"></div>
+          </section>
+
+          <section class="panel" id="merge-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>合并转写</h2>
+                <p>按日期和主播关键词合并多个录制片段。</p>
+              </div>
+              <span class="badge green">可用</span>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>日期</span>
+                <input id="merge-date" type="date" value="2026-07-12" />
+              </label>
+              <label>
+                <span>主播关键词</span>
+                <input id="merge-keyword" type="text" placeholder="硬核董同学" />
+              </label>
+            </div>
+            <button class="success-button full" type="button" id="merge-btn">合并并转写</button>
+          </section>
+
+          <section class="panel" id="clip-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>剪辑</h2>
+                <p>先选择要剪辑的直播文件，再填写时间导出片段。</p>
+              </div>
+              <span class="badge blue">MP4</span>
+            </div>
+            <label class="full-field">
+              <span>剪辑视频</span>
+              <select id="clip-video-select">
+                <option value="">请先刷新录制文件列表</option>
+              </select>
+            </label>
+            <div class="form-grid">
+              <label>
+                <span>开始时间</span>
+                <input id="clip-start" type="text" value="00:00:00" />
+              </label>
+              <label>
+                <span>结束时间</span>
+                <input id="clip-end" type="text" value="00:01:00" />
+              </label>
+            </div>
+            <div class="split-actions">
+              <button class="secondary-button" type="button" id="refresh-clip-videos">刷新视频</button>
+              <button class="success-button" type="button" id="clip-btn">剪出片段</button>
+              <button class="secondary-button" type="button" data-folder="clips">打开 clips</button>
+            </div>
+          </section>
+
+          <section class="panel task-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>任务流水线</h2>
+                <p>把录制、转写、筛选、剪辑拆成可观察步骤。</p>
+              </div>
+              <span class="badge blue" id="pipeline-badge">待命</span>
+            </div>
+            <div class="progress-card">
+              <div class="progress-meta">
+                <span id="progress-label">等待任务</span>
+                <strong id="progress-percent">0%</strong>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="progress-fill"></div>
+              </div>
+            </div>
+            <ol class="step-list">
+              <li class="step active"><span>1</span><div><strong>导入直播间</strong><small>写入 URL_config.ini</small></div></li>
+              <li class="step"><span>2</span><div><strong>开始录制</strong><small>保存到 records</small></div></li>
+              <li class="step"><span>3</span><div><strong>合并转写</strong><small>生成 latest_timed_text.md</small></div></li>
+              <li class="step"><span>4</span><div><strong>剪出片段</strong><small>导出到 clips</small></div></li>
+            </ol>
+          </section>
+
+          <section class="panel file-panel" id="file-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>文件入口</h2>
+                <p>常用输出目录和最近文件。</p>
+              </div>
+            </div>
+            <div class="file-list">
+              <button type="button" data-folder="records"><span>records</span><small>录制原片</small><b>→</b></button>
+              <button type="button" data-folder="transcripts"><span>transcripts</span><small>转写文稿</small><b>→</b></button>
+              <button type="button" data-folder="merged"><span>merged</span><small>合并视频</small><b>→</b></button>
+              <button type="button" data-folder="clips"><span>clips</span><small>剪辑成品</small><b>→</b></button>
+            </div>
+          </section>
+
+          <section class="panel records-panel" id="records-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>录制文件列表</h2>
+                <p>选择一个录制或合并视频，作为当前转写/剪辑对象。</p>
+              </div>
+              <button class="secondary-button compact" type="button" id="refresh-recordings">刷新</button>
+            </div>
+            <div class="records-list" id="recordings-list"></div>
+          </section>
+
+          <section class="panel transcript-panel" id="transcript-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>文稿预览</h2>
+                <p>先选择直播文件对应的文稿，再勾选连续内容填入剪辑时间。</p>
+              </div>
+              <div class="split-actions">
+                <button class="secondary-button compact" type="button" id="refresh-transcript">刷新文稿</button>
+                <button class="success-button compact" type="button" id="use-selected-segments">使用选中时间</button>
+              </div>
+            </div>
+            <label class="full-field">
+              <span>文稿对应视频</span>
+              <select id="transcript-video-select">
+                <option value="">请先刷新录制文件列表</option>
+              </select>
+            </label>
+            <div class="transcript-tools">
+              <span id="selected-segment-info">未选择文稿</span>
+              <button class="secondary-button compact" type="button" id="clear-segments">清除选择</button>
+            </div>
+            <div class="transcript-list" id="transcript-list"></div>
+            <div class="ai-summary-section" id="ai-summary-section">
+              <div class="ai-summary-heading">
+                <div>
+                  <h3>AI 文稿总结</h3>
+                  <p>按时间分块总结长文稿，生成主题、案例、标题和可直接剪辑的时间段。</p>
+                </div>
+                <span class="badge neutral" id="ai-summary-badge">未开始</span>
+              </div>
+              <details class="ai-settings" id="ai-settings">
+                <summary>AI 接口设置</summary>
+                <div class="ai-settings-grid">
+                  <label>
+                    <span>OpenAI 兼容 API 地址</span>
+                    <input id="ai-base-url" type="url" value="https://dashscope.aliyuncs.com/compatible-mode/v1" />
+                  </label>
+                  <label>
+                    <span>模型名称</span>
+                    <input id="ai-model" type="text" value="qwen-plus" />
+                  </label>
+                  <label>
+                    <span>API Key</span>
+                    <input id="ai-api-key" type="password" autocomplete="off" placeholder="仅在本机加密保存" />
+                  </label>
+                  <label>
+                    <span>每块字符数</span>
+                    <input id="ai-chunk-chars" type="number" min="3000" max="30000" step="1000" value="12000" />
+                  </label>
+                </div>
+                <div class="split-actions">
+                  <button class="success-button" type="button" id="save-ai-settings">保存 AI 设置</button>
+                  <button class="secondary-button" type="button" id="test-ai-connection">测试连接</button>
+                  <button class="danger-button" type="button" id="clear-ai-key">清除 API Key</button>
+                </div>
+                <p class="credential-hint" id="ai-settings-hint">API Key 使用 Windows DPAPI 加密。总结时只发送当前文稿文字，不发送视频或 Cookie。</p>
+              </details>
+              <div class="ai-summary-actions">
+                <button class="success-button" type="button" id="start-ai-summary">AI 总结</button>
+                <button class="secondary-button" type="button" id="retry-failed-ai">重试失败分块</button>
+                <span id="ai-summary-progress-text">选择有文稿的视频后开始</span>
+              </div>
+              <div class="progress-track ai-progress-track">
+                <div class="progress-fill" id="ai-summary-progress"></div>
+              </div>
+              <div class="ai-chunk-list" id="ai-chunk-list"></div>
+              <div class="ai-summary-result" id="ai-summary-result">
+                <div class="empty-state">还没有 AI 总结结果。</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel log-panel" id="log-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>运行日志</h2>
+                <p>任务执行过程、错误和输出路径会显示在这里。</p>
+              </div>
+              <button class="secondary-button compact" type="button" id="clear-log">清空</button>
+            </div>
+            <pre id="log-output">&gt; 等待操作
+系统状态：就绪
+程序目录：自动识别</pre>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
