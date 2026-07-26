@@ -13,10 +13,10 @@ from tkinter import ttk
 
 
 APP_NAME = "直播录制切片助手"
-APP_VERSION = "2.2.3"
+APP_VERSION = "2.2.4"
 PUBLISHER = "LiveAutoClipper"
 MAIN_EXE = "直播录制切片助手_web.exe"
-PAYLOAD_NAME = "LiveAutoClipper_2.2.3.zip"
+PAYLOAD_NAME = "LiveAutoClipper_2.2.4.zip"
 UNINSTALL_EXE = "卸载直播录制切片助手.exe"
 REGISTRY_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiveAutoClipper"
 PRESERVE_DIRS = {"records", "transcripts", "clips", "merged", "logs"}

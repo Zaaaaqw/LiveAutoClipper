@@ -32,7 +32,9 @@ from license_core import has_activation, save_activation, validate_license_key
 
 
 APP_TITLE = "直播录制切片助手"
-APP_VERSION = "2.2.3"
+APP_VERSION = "2.2.4"
+# 微软官方 WebView2 运行时安装器（Evergreen Bootstrapper）下载地址
+WEBVIEW2_DOWNLOAD_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 # 发布新版本时，把包含 {"version": "...", "url": "...", "notes": "..."} 的 JSON
 # 清单放到任意可公网访问的静态地址（OSS/CDN/GitHub 等），并把地址填到这里。
 # 留空表示跳过在线更新检查。
@@ -85,6 +87,33 @@ def setup_file_logging():
         LOGGER.info("---- %s v%s 启动 ----", APP_TITLE, APP_VERSION)
     except OSError:
         pass
+
+
+def webview2_available():
+    """检测 Microsoft Edge WebView2 运行时是否已安装。
+
+    缺失时 pywebview 会静默降级到 IE 内核（MSHTML），界面完全无法使用，
+    所以必须在启动前检测并给出明确指引。
+    """
+    if os.name != "nt":
+        return True
+    import winreg
+
+    client_key = r"\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    locations = [
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node" + client_key),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE" + client_key),
+        (winreg.HKEY_CURRENT_USER, r"SOFTWARE" + client_key),
+    ]
+    for root, path in locations:
+        try:
+            with winreg.OpenKey(root, path) as key:
+                version, _ = winreg.QueryValueEx(key, "pv")
+                if version and version != "0.0.0.0":
+                    return True
+        except OSError:
+            continue
+    return False
 
 
 def parse_version(text):
@@ -1149,6 +1178,25 @@ def main():
         return
 
     setup_file_logging()
+    if not webview2_available():
+        LOGGER.warning("未检测到 WebView2 运行时，提示用户安装。")
+        message = (
+            "缺少微软 WebView2 运行时组件，软件界面无法正常显示。\n\n"
+            "点击“确定”后会自动打开微软官方下载页，下载后一路点“下一步”\n"
+            "安装完成，再重新打开本软件即可。\n\n"
+            f"如果没有自动打开，请手动访问：\n{WEBVIEW2_DOWNLOAD_URL}"
+        )
+        try:
+            ctypes.windll.user32.MessageBoxW(None, message, APP_TITLE, 0x30)
+        except Exception:
+            pass
+        try:
+            import webbrowser
+
+            webbrowser.open(WEBVIEW2_DOWNLOAD_URL)
+        except Exception:
+            LOGGER.exception("打开 WebView2 下载页失败")
+        return
     api = LiveAutoApi()
     try:
         # 兜底：上次录制中途崩溃时，把 config.ini 残留的明文凭据重新加密并清除。
@@ -1166,7 +1214,8 @@ def main():
         min_size=(980, 680),
     )
     try:
-        webview.start(debug=False)
+        # 强制使用 WebView2（Chromium）内核，禁止静默降级到 IE 内核导致界面损坏
+        webview.start(gui="edgechromium", debug=False)
     except Exception:
         details = traceback.format_exc()
         log_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LiveAutoClipper"
@@ -1175,7 +1224,8 @@ def main():
         log_path.write_text(details, encoding="utf-8")
         message = (
             "程序窗口组件启动失败。\n\n"
-            "请重新安装最新版；若仍然失败，请把下面的日志文件发送给开发者：\n"
+            f"请先安装微软 WebView2 运行时后重试：\n{WEBVIEW2_DOWNLOAD_URL}\n\n"
+            "若仍然失败，请把下面的日志文件发送给开发者：\n"
             f"{log_path}"
         )
         try:
