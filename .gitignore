@@ -27,3 +27,7 @@ used_keys.json
 cookies.txt
 latest_video.txt
 recording_session_start.txt
+
+# license signing private key (never commit)
+license_private_key*.pem
+*private_key*.pem
