@@ -32,7 +32,7 @@ from license_core import has_activation, save_activation, validate_license_key
 
 
 APP_TITLE = "直播录制切片助手"
-APP_VERSION = "2.2.4"
+APP_VERSION = "2.4.0"
 # 微软官方 WebView2 运行时安装器（Evergreen Bootstrapper）下载地址
 WEBVIEW2_DOWNLOAD_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 # 发布新版本时，把包含 {"version": "...", "url": "...", "notes": "..."} 的 JSON
@@ -47,7 +47,7 @@ CREDENTIAL_FIELD_PATTERN = re.compile(
     re.IGNORECASE,
 )
 AI_API_KEY_FIELD = "__ai_api_key__"
-SETUP_VERSION = "3"
+SETUP_VERSION = "4"
 
 
 def resolve_app_root():
@@ -255,6 +255,7 @@ class LiveAutoApi:
                 "cut_clip.ps1",
                 ["-Start", payload.get("start", "00:00:00"), "-End", payload.get("end", "00:01:00")],
             ),
+            "burn_subtitles": ("burn_subtitles.ps1", []),
         }
         if action not in scripts:
             return {"ok": False, "message": f"未知操作：{action}"}
@@ -279,6 +280,11 @@ class LiveAutoApi:
             selected = self.select_video(payload.get("video"))
             if not selected["ok"]:
                 return selected
+        if action == "burn_subtitles":
+            prepared = self.prepare_subtitle_export(payload)
+            if not prepared["ok"]:
+                return prepared
+            args = prepared["args"]
 
         command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args]
         self.current_action = action
@@ -326,6 +332,7 @@ class LiveAutoApi:
             "transcripts": self.root / "transcripts",
             "merged": self.root / "merged",
             "clips": self.root / "clips",
+            "subtitled": self.root / "subtitled",
         }
         path = allowed.get(name)
         if not path:
@@ -384,7 +391,7 @@ class LiveAutoApi:
         video = Path(path)
         if not video.exists() or video.suffix.lower() not in {".mp4", ".ts", ".flv", ".mkv"}:
             return False, {"ok": False, "message": "视频文件不存在。"}
-        allowed = [self.root / "records", self.root / "merged", self.root / "clips"]
+        allowed = [self.root / "records", self.root / "merged", self.root / "clips", self.root / "subtitled"]
         try:
             resolved = video.resolve()
             if not any(resolved.is_relative_to(base.resolve()) for base in allowed):
@@ -462,6 +469,86 @@ class LiveAutoApi:
                         "text": text,
                     })
         return segments
+
+    def prepare_subtitle_export(self, payload):
+        """Bind a selected video to its timed transcript and prepare FFmpeg arguments."""
+        payload = payload or {}
+        valid, result = self.validate_video_path(str(payload.get("video") or "").strip())
+        if not valid:
+            return result
+        video = result
+        source = self.find_transcript_source(video)
+        if source is None:
+            return {"ok": False, "message": "这个视频还没有绑定时间轴文稿，请先完成转写。"}
+        segments = self.read_transcript_segments(source)
+        if not segments:
+            return {"ok": False, "message": "绑定文稿中没有有效的时间段，暂时不能生成字幕视频。"}
+
+        try:
+            font_size = int(payload.get("fontSize") or 26)
+        except (TypeError, ValueError):
+            return {"ok": False, "message": "字幕字号必须是数字。"}
+        font_size = max(16, min(64, font_size))
+        position = str(payload.get("position") or "bottom").strip().lower()
+        color = str(payload.get("color") or "white").strip().lower()
+        if position not in {"bottom", "top"}:
+            return {"ok": False, "message": "字幕位置仅支持顶部或底部。"}
+        if color not in {"white", "yellow"}:
+            return {"ok": False, "message": "字幕颜色仅支持白色或黄色。"}
+
+        srt_path = source["dir"] / f"{video.stem}_subtitles.srt"
+        self.write_srt(segments, srt_path)
+        self.select_video(str(video))
+        self.push_log(f"已生成字幕时间轴：{srt_path}")
+        return {
+            "ok": True,
+            "srt": str(srt_path),
+            "args": [
+                "-Video", str(video),
+                "-Subtitle", str(srt_path),
+                "-FontSize", str(font_size),
+                "-Position", position,
+                "-Color", color,
+            ],
+        }
+
+    def write_srt(self, segments, output_path):
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        blocks = []
+        for index, segment in enumerate(segments, 1):
+            text = re.sub(r"[\r\n]+", " ", str(segment.get("text") or "")).strip()
+            if not text:
+                continue
+            start = self.srt_timestamp(segment.get("start"))
+            end = self.srt_timestamp(segment.get("end"))
+            if not start or not end:
+                continue
+            blocks.append(f"{len(blocks) + 1}\n{start} --> {end}\n{text}")
+        if not blocks:
+            raise ValueError("文稿中没有可写入的字幕段。")
+        output_path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
+        return output_path
+
+    def srt_timestamp(self, value):
+        value = str(value or "").strip().replace(",", ".")
+        if not value:
+            return ""
+        try:
+            parts = value.split(":")
+            if len(parts) == 3:
+                total_seconds = float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+            elif len(parts) == 2:
+                total_seconds = float(parts[0]) * 60 + float(parts[1])
+            else:
+                total_seconds = float(value)
+            total_ms = max(0, int(round(total_seconds * 1000)))
+            hours, remainder = divmod(total_ms, 3_600_000)
+            minutes, remainder = divmod(remainder, 60_000)
+            seconds, milliseconds = divmod(remainder, 1000)
+            return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
+        except ValueError:
+            return ""
 
     def ai_settings_path(self):
         base = Path(os.environ.get("APPDATA", str(Path.home())))
@@ -993,6 +1080,7 @@ class LiveAutoApi:
         runtime_python = self.root / "runtime" / "python" / "python.exe"
         ffmpeg = self.root / "tools" / "ffmpeg" / "ffmpeg.exe"
         ffprobe = self.root / "tools" / "ffmpeg" / "ffprobe.exe"
+        node = self.root / "tools" / "node" / "node.exe"
         recorder_python = self.root / "DouyinLiveRecorder" / ".venv" / "Scripts" / "python.exe"
         funclip_python = self.root / "FunClip" / ".venv" / "Scripts" / "python.exe"
         marker = self.root / "runtime" / "environment.ready"
@@ -1008,6 +1096,7 @@ class LiveAutoApi:
         components = {
             "python": runtime_python.exists(),
             "ffmpeg": ffmpeg.exists() and ffprobe.exists(),
+            "node": node.exists(),
             "recorder": recorder_python.exists() and marker_ready(recorder_marker),
             "funclip": funclip_python.exists() and marker_ready(funclip_marker),
         }

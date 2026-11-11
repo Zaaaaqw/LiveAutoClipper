@@ -42,6 +42,12 @@ const clipStart = document.querySelector("#clip-start");
 const clipEnd = document.querySelector("#clip-end");
 const clipVideoSelect = document.querySelector("#clip-video-select");
 const refreshClipVideos = document.querySelector("#refresh-clip-videos");
+const subtitleVideoSelect = document.querySelector("#subtitle-video-select");
+const subtitleFontSize = document.querySelector("#subtitle-font-size");
+const subtitlePosition = document.querySelector("#subtitle-position");
+const subtitleColor = document.querySelector("#subtitle-color");
+const burnSubtitlesButton = document.querySelector("#burn-subtitles-btn");
+const refreshSubtitleVideos = document.querySelector("#refresh-subtitle-videos");
 const settingQuality = document.querySelector("#setting-quality");
 const settingFormat = document.querySelector("#setting-format");
 const settingSegment = document.querySelector("#setting-segment");
@@ -100,6 +106,7 @@ let transcriptSegments = [];
 let recordingFiles = [];
 let currentClipVideo = "";
 let currentTranscriptVideo = "";
+let currentSubtitleVideo = "";
 let licenseResolve = null;
 let credentialFields = [];
 let environmentPollTimer = null;
@@ -108,6 +115,7 @@ let currentRoot = "";
 let appInitialized = false;
 let aiPollTimer = null;
 let aiApiKeyConfigured = false;
+let recordStartPending = false;
 
 function hasBackend() {
   return Boolean(window.pywebview?.api);
@@ -289,6 +297,7 @@ function renderEnvironmentComponents(environment = {}) {
   const labels = [
     ["python", "Python 3.9"],
     ["ffmpeg", "FFmpeg"],
+    ["node", "Node.js"],
     ["recorder", "录制器"],
     ["funclip", "FunClip"],
   ];
@@ -341,7 +350,7 @@ async function startEnvironmentInstall() {
   environmentRetry.disabled = true;
   environmentRetry.textContent = "安装中...";
   environmentState.textContent = "正在联网安装";
-  environmentLog.textContent = "正在检查内置 Python 3.9 与 FFmpeg...";
+  environmentLog.textContent = "正在检查内置 Python 3.9、FFmpeg 与 Node.js...";
   updateEnvironmentProgress(1, "正在启动安装程序");
   const result = await window.pywebview.api.run_action("setup_environment", {});
   if (runToken !== environmentRunToken) return;
@@ -455,9 +464,19 @@ function setProgress(percent, label) {
 
 function finishAction(action, exitCode) {
   if (exitCode !== 0) return;
+  if (action === "start_record") {
+    statusCard.classList.add("is-recording");
+    recordState.textContent = "录制器运行中";
+    recordDesc.textContent = "直播中将写入 records；未开播时会持续等待";
+    setProgress(50, "监测直播中");
+  }
   if (action === "cut_clip") {
     setProgress(100, "剪辑完成");
     appendLog("剪辑完成，文件已输出到 clips 目录。");
+  }
+  if (action === "burn_subtitles") {
+    setProgress(100, "字幕视频已导出");
+    appendLog("字幕视频已输出到 subtitled 目录。");
   }
   if (action === "merge_transcribe") {
     transcriptState.textContent = "已生成";
@@ -482,7 +501,7 @@ function cleanDouyinUrl(url) {
   try {
     const parsed = new URL(url.trim());
     if (parsed.hostname.endsWith("douyin.com")) {
-      const roomId = parsed.pathname.split("/").filter(Boolean)[0];
+      const roomId = parsed.pathname.match(/\/(\d{5,})/)?.[1];
       return roomId ? `${parsed.protocol}//${parsed.hostname}/${roomId}` : url.trim();
     }
   } catch {
@@ -584,6 +603,7 @@ function renderRecordings(files = []) {
   recordingFiles = files;
   renderClipVideoOptions(files);
   renderTranscriptVideoOptions(files);
+  renderSubtitleVideoOptions(files);
   if (!files.length) {
     setEmpty(recordingsList, "还没有找到录制文件。");
     return;
@@ -637,6 +657,27 @@ function renderTranscriptVideoOptions(files = []) {
   ].join("");
   if (currentTranscriptVideo && files.some((file) => file.path === currentTranscriptVideo)) {
     transcriptVideoSelect.value = currentTranscriptVideo;
+  }
+}
+
+function renderSubtitleVideoOptions(files = []) {
+  if (!subtitleVideoSelect) return;
+  if (!files.length) {
+    subtitleVideoSelect.innerHTML = '<option value="">没有可选择的视频</option>';
+    return;
+  }
+  if (!currentSubtitleVideo) {
+    currentSubtitleVideo = files.find((file) => file.hasTranscript)?.path || "";
+  }
+  subtitleVideoSelect.innerHTML = [
+    '<option value="">请选择已完成转写的视频</option>',
+    ...files.map((file) => {
+      const state = file.hasTranscript ? "有文稿" : "未转写";
+      return `<option value="${escapeHtml(file.path)}">${escapeHtml(file.streamer)} · ${escapeHtml(file.name)} · ${state}</option>`;
+    }),
+  ].join("");
+  if (currentSubtitleVideo && files.some((file) => file.path === currentSubtitleVideo)) {
+    subtitleVideoSelect.value = currentSubtitleVideo;
   }
 }
 
@@ -868,6 +909,8 @@ async function setTranscriptVideo(path, shouldLoad = true) {
   currentTranscriptVideo = path || "";
   if (transcriptVideoSelect) transcriptVideoSelect.value = currentTranscriptVideo;
   if (path) {
+    currentSubtitleVideo = path;
+    if (subtitleVideoSelect) subtitleVideoSelect.value = path;
     currentClipVideo = path;
     if (clipVideoSelect) clipVideoSelect.value = path;
     await setClipVideo(path);
@@ -918,19 +961,49 @@ async function runAction(action, payload = {}, visual = {}) {
   return true;
 }
 
+function setRecordStartPending(pending) {
+  recordStartPending = pending;
+  startRecord.disabled = pending;
+  topStart.disabled = pending;
+}
+
 async function startRecording() {
-  const cleaned = await saveRoomUrl();
-  if (!cleaned) return;
-  const ok = await runAction(
-    "start_record",
-    { roomUrl: cleaned },
-    { mockLog: "powershell -ExecutionPolicy Bypass -File G:\\LiveAutoClipper\\scripts\\start_record.ps1", toast: "录制任务已启动" }
-  );
-  if (!ok) return;
-  statusCard.classList.add("is-recording");
-  recordState.textContent = "录制中";
-  recordDesc.textContent = "正在写入 records 目录";
-  setProgress(50, "正在录制");
+  if (recordStartPending) {
+    showToast("录制器正在启动，请稍候");
+    return;
+  }
+  const cleaned = cleanDouyinUrl(roomInput.value);
+  if (!cleaned) {
+    appendLog("直播间为空，请先输入链接。");
+    showToast("请输入直播间链接");
+    return;
+  }
+  setRecordStartPending(true);
+  recordState.textContent = "正在启动";
+  recordDesc.textContent = "正在检查录制器进程和启动日志";
+  setProgress(20, "启动录制器");
+  try {
+    const ok = await runAction(
+      "start_record",
+      { roomUrl: cleaned },
+      { mockLog: "powershell -ExecutionPolicy Bypass -File G:\\LiveAutoClipper\\scripts\\start_record.ps1", toast: "录制器正在启动" }
+    );
+    if (!ok) {
+      recordState.textContent = "启动失败";
+      recordDesc.textContent = "请查看任务日志中的错误详情";
+      setProgress(0, "启动失败");
+      setRecordStartPending(false);
+      return;
+    }
+    markRoomSaved(cleaned);
+  } catch (error) {
+    setRecordStartPending(false);
+    recordState.textContent = "启动失败";
+    recordDesc.textContent = "无法提交录制任务，请查看任务日志";
+    setProgress(0, "启动失败");
+    appendLog(`启动错误：${error}`);
+    showToast("录制任务提交失败");
+  }
 }
 
 async function stopRecording() {
@@ -953,10 +1026,18 @@ async function startPolling() {
     status.logs.forEach(appendLog);
     if (!status.running) {
       clearInterval(pollTimer);
+      if (status.action === "start_record") setRecordStartPending(false);
       if (status.lastExitCode === 0) {
         finishAction(status.action, status.lastExitCode);
         showToast("任务完成");
       } else if (status.lastExitCode !== null) {
+        if (status.action === "start_record") {
+          statusCard.classList.remove("is-recording");
+          recordState.textContent = "启动失败";
+          recordDesc.textContent = "录制器未能持续运行，请查看下方日志";
+          setProgress(0, "录制启动失败");
+          if (status.lastError) appendLog(`启动错误：\n${status.lastError}`);
+        }
         showToast(`任务失败：${status.lastExitCode}`);
       }
     }
@@ -1015,6 +1096,38 @@ clipVideoSelect?.addEventListener("change", async () => {
 });
 
 refreshClipVideos?.addEventListener("click", loadRecordings);
+
+burnSubtitlesButton?.addEventListener("click", async () => {
+  const video = subtitleVideoSelect?.value || "";
+  if (!video) {
+    showToast("请先选择已完成转写的视频");
+    scrollToPanel("#subtitle-panel");
+    return;
+  }
+  const selectedFile = recordingFiles.find((file) => file.path === video);
+  if (selectedFile && !selectedFile.hasTranscript) {
+    showToast("这个视频还没有时间轴文稿，请先转写");
+    return;
+  }
+  currentSubtitleVideo = video;
+  const ok = await runAction(
+    "burn_subtitles",
+    {
+      video,
+      fontSize: Number(subtitleFontSize?.value || 26),
+      position: subtitlePosition?.value || "bottom",
+      color: subtitleColor?.value || "white",
+    },
+    { mockLog: "执行字幕烧录", toast: "字幕视频已导出" }
+  );
+  if (ok) setProgress(88, "字幕烧录中");
+});
+
+subtitleVideoSelect?.addEventListener("change", () => {
+  currentSubtitleVideo = subtitleVideoSelect.value;
+});
+
+refreshSubtitleVideos?.addEventListener("click", loadRecordings);
 
 folderButtons.forEach((button) => {
   button.addEventListener("click", async () => {
@@ -1114,8 +1227,10 @@ recordingsList?.addEventListener("click", async (event) => {
   if (result.ok) {
     currentClipVideo = button.dataset.selectVideo;
     currentTranscriptVideo = button.dataset.selectVideo;
+    currentSubtitleVideo = button.dataset.selectVideo;
     renderClipVideoOptions(recordingFiles);
     renderTranscriptVideoOptions(recordingFiles);
+    renderSubtitleVideoOptions(recordingFiles);
     scrollToPanel("#clip-panel");
   }
 });

@@ -30,7 +30,21 @@ FORBIDDEN_FILES = {
 }
 
 # 属于用户本机产物、发布包中必须为空的目录
-USER_DATA_DIRS = {"records", "transcripts", "clips", "merged", "logs"}
+USER_DATA_DIRS = {"records", "transcripts", "clips", "merged", "subtitled", "logs"}
+
+# 发布包缺少其中任一项，首次安装或录制启动必然失败。
+REQUIRED_RUNTIME_FILES = {
+    "runtime/python/python.exe",
+    "tools/ffmpeg/ffmpeg.exe",
+    "tools/ffmpeg/ffprobe.exe",
+    "tools/node/node.exe",
+    "scripts/setup_environment.ps1",
+    "scripts/start_record.ps1",
+    "scripts/burn_subtitles.ps1",
+    "DouyinLiveRecorder/main.py",
+    "DouyinLiveRecorder/src/__init__.py",
+    "DouyinLiveRecorder/ffmpeg_install.py",
+}
 
 
 def iter_config_credentials(config_path):
@@ -57,6 +71,11 @@ def check_release_dir(release_dir):
     if not release_dir.is_dir():
         return [f"发布目录不存在：{release_dir}"]
 
+    for relative in sorted(REQUIRED_RUNTIME_FILES):
+        path = release_dir / Path(relative)
+        if not path.is_file() or path.stat().st_size == 0:
+            problems.append(f"缺少或为空的运行文件：{relative}")
+
     config_path = release_dir / "DouyinLiveRecorder" / "config" / "config.ini"
     if config_path.exists():
         for field in iter_config_credentials(config_path):
@@ -73,6 +92,37 @@ def check_release_dir(release_dir):
         ]
         if content:
             problems.append("URL_config.ini 携带了直播间地址（属于个人数据），发布前应清空。")
+
+    start_script = release_dir / "scripts" / "start_record.ps1"
+    if start_script.exists():
+        raw = start_script.read_bytes()
+        if not raw.startswith(b"\xef\xbb\xbf"):
+            problems.append("start_record.ps1 必须使用 UTF-8 BOM，避免 Windows PowerShell 中文解析失败。")
+        text = raw.decode("utf-8-sig", errors="ignore")
+        for token in (
+            'tools\\ffmpeg',
+            'tools\\node',
+            'PYTHONIOENCODING',
+            'SetEnvironmentVariable("PATH", $null, "Process")',
+        ):
+            if token not in text:
+                problems.append(f"start_record.ps1 缺少运行时加固：{token}")
+
+    setup_script = release_dir / "scripts" / "setup_environment.ps1"
+    if setup_script.exists():
+        raw = setup_script.read_bytes()
+        if not raw.startswith(b"\xef\xbb\xbf"):
+            problems.append("setup_environment.ps1 必须使用 UTF-8 BOM。")
+        text = raw.decode("utf-8-sig", errors="ignore")
+        for token in ("tools\\node\\node.exe", "recorder runtime imports passed", "-m pip check"):
+            if token not in text:
+                problems.append(f"setup_environment.ps1 缺少安装验收：{token}")
+
+    logger_path = release_dir / "DouyinLiveRecorder" / "src" / "logger.py"
+    if logger_path.exists():
+        logger_text = logger_path.read_text(encoding="utf-8-sig", errors="ignore")
+        if "colorize=True" in logger_text:
+            problems.append("录制器文件日志仍强制输出 ANSI 颜色码。")
 
     for path in release_dir.rglob("*"):
         relative = path.relative_to(release_dir)

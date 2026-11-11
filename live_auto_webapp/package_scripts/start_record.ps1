@@ -61,8 +61,39 @@ Set-Content -Path $sessionFile -Value (Get-Date).ToString("o") -Encoding ASCII
 Remove-Item -LiteralPath $outLog,$errLog -Force -ErrorAction SilentlyContinue
 
 $p = Start-Process -FilePath $python -ArgumentList "main.py" -WorkingDirectory $project -RedirectStandardOutput $outLog -RedirectStandardError $errLog -WindowStyle Hidden -PassThru
+$null = $p.Handle
+Write-Host "DouyinLiveRecorder process created. PID=$($p.Id)"
+Write-Host "Checking recorder startup for 12 seconds..."
+
+for ($second = 1; $second -le 12; $second++) {
+  Start-Sleep -Seconds 1
+  $p.Refresh()
+  if ($p.HasExited) {
+    [void]$p.WaitForExit()
+    $exitCode = $p.ExitCode
+    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+    $details = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $errLog) {
+      $tail = Get-Content -LiteralPath $errLog -Tail 40 -Encoding UTF8 -ErrorAction SilentlyContinue
+      if ($tail) {
+        $details.Add("recorder.err.log:")
+        $details.AddRange([string[]]$tail)
+      }
+    }
+    if (Test-Path -LiteralPath $outLog) {
+      $tail = Get-Content -LiteralPath $outLog -Tail 40 -Encoding UTF8 -ErrorAction SilentlyContinue
+      if ($tail) {
+        $details.Add("recorder.out.log:")
+        $details.AddRange([string[]]$tail)
+      }
+    }
+    $detailText = if ($details.Count) { "`n" + ($details -join "`n") } else { "`n录制器没有输出启动日志。" }
+    throw "录制器启动后立即退出，退出码：$exitCode。$detailText"
+  }
+}
+
 Set-Content -Path $pidFile -Value $p.Id -Encoding ASCII
-Write-Host "DouyinLiveRecorder started. PID=$($p.Id)"
+Write-Host "DouyinLiveRecorder startup check passed. PID=$($p.Id)"
 Write-Host "Stdout: $outLog"
 Write-Host "Stderr: $errLog"
 

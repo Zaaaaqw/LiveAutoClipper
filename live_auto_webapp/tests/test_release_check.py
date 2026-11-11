@@ -24,7 +24,26 @@ def build_clean_release(root):
         encoding="utf-8",
     )
     (config_dir / "URL_config.ini").write_text("\n", encoding="utf-8")
-    for name in ("records", "transcripts", "clips", "merged", "logs"):
+    for relative in check_release.REQUIRED_RUNTIME_FILES:
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"runtime")
+    (root / "scripts" / "start_record.ps1").write_text(
+        '$ffmpegDir = "tools\\ffmpeg"\n'
+        '$nodeDir = "tools\\node"\n'
+        '$env:PYTHONIOENCODING = "utf-8"\n'
+        '[Environment]::SetEnvironmentVariable("PATH", $null, "Process")\n',
+        encoding="utf-8-sig",
+    )
+    (root / "scripts" / "setup_environment.ps1").write_text(
+        '$node = "tools\\node\\node.exe"\n'
+        '"recorder runtime imports passed"\n'
+        '& $python -m pip check\n',
+        encoding="utf-8-sig",
+    )
+    logger = root / "DouyinLiveRecorder" / "src" / "logger.py"
+    logger.write_text("colorize=False\n", encoding="utf-8")
+    for name in ("records", "transcripts", "clips", "merged", "subtitled", "logs"):
         (root / name).mkdir()
 
 
@@ -71,6 +90,26 @@ class ReleaseCheckTests(unittest.TestCase):
     def test_missing_dir_reported(self):
         problems = check_release.check_release_dir(Path("Z:/definitely-missing-dir"))
         self.assertTrue(problems)
+
+    def test_detects_missing_bundled_node(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build_clean_release(root)
+            (root / "tools" / "node" / "node.exe").unlink()
+            problems = check_release.check_release_dir(root)
+            self.assertTrue(any("tools/node/node.exe" in item for item in problems))
+
+    def test_detects_missing_runtime_hardening(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build_clean_release(root)
+            (root / "scripts" / "start_record.ps1").write_text(
+                "Write-Host start\n",
+                encoding="utf-8",
+            )
+            problems = "\n".join(check_release.check_release_dir(root))
+            self.assertIn("UTF-8 BOM", problems)
+            self.assertIn("tools\\ffmpeg", problems)
 
     def test_version_consistency_uses_real_project(self):
         project_dir = Path(__file__).resolve().parent.parent

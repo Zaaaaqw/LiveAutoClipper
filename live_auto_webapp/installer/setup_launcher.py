@@ -1,25 +1,28 @@
+import ctypes
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import winreg
 import zipfile
+from ctypes import wintypes
 from pathlib import Path
 from tkinter import BooleanVar, StringVar, Tk, filedialog, messagebox
 from tkinter import ttk
 
 
 APP_NAME = "直播录制切片助手"
-APP_VERSION = "2.2.4"
+APP_VERSION = "2.4.0"
 PUBLISHER = "LiveAutoClipper"
 MAIN_EXE = "直播录制切片助手_web.exe"
-PAYLOAD_NAME = "LiveAutoClipper_2.2.4.zip"
+PAYLOAD_NAME = "LiveAutoClipper_2.4.0.zip"
 UNINSTALL_EXE = "卸载直播录制切片助手.exe"
 REGISTRY_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiveAutoClipper"
-PRESERVE_DIRS = {"records", "transcripts", "clips", "merged", "logs"}
+PRESERVE_DIRS = {"records", "transcripts", "clips", "merged", "subtitled", "logs"}
 PRESERVE_FILES = {
     "config/streamers.json",
     "DouyinLiveRecorder/config/URL_config.ini",
@@ -46,6 +49,105 @@ def powershell_quote(value):
 def run_hidden(command):
     creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return subprocess.run(command, check=False, creationflags=creation_flags)
+
+
+def close_running_installed_app(target):
+    """Close only the running main executable from this exact install path."""
+    main_exe = (Path(target) / MAIN_EXE).resolve()
+    if not main_exe.exists():
+        return
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    snapshot_flag = 0x00000002
+    query_access = 0x1000
+    terminate_access = 0x0001
+    invalid_handle = ctypes.c_void_p(-1).value
+
+    class ProcessEntry32(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(ProcessEntry32),
+    ]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(ProcessEntry32),
+    ]
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel32.TerminateProcess.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    snapshot = kernel32.CreateToolhelp32Snapshot(snapshot_flag, 0)
+    if snapshot == invalid_handle:
+        raise PermissionError("进程检测失败，请退出旧版软件后重试。")
+
+    target_path = os.path.normcase(str(main_exe))
+    entry = ProcessEntry32()
+    entry.dwSize = ctypes.sizeof(entry)
+    try:
+        has_entry = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while has_entry:
+            if entry.szExeFile.casefold() == MAIN_EXE.casefold():
+                process = kernel32.OpenProcess(
+                    query_access | terminate_access, False, entry.th32ProcessID
+                )
+                if process:
+                    try:
+                        size = wintypes.DWORD(32768)
+                        buffer = ctypes.create_unicode_buffer(size.value)
+                        if kernel32.QueryFullProcessImageNameW(
+                            process, 0, buffer, ctypes.byref(size)
+                        ):
+                            running_path = os.path.normcase(
+                                str(Path(buffer.value).resolve())
+                            )
+                            if running_path == target_path:
+                                if not kernel32.TerminateProcess(process, 0):
+                                    raise PermissionError(
+                                        "旧版软件仍在运行，请退出软件后重试。"
+                                    )
+                                kernel32.WaitForSingleObject(process, 5000)
+                    finally:
+                        kernel32.CloseHandle(process)
+            has_entry = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+    for _ in range(30):
+        try:
+            with main_exe.open("r+b"):
+                return
+        except PermissionError:
+            time.sleep(0.2)
+    raise PermissionError("旧版主程序仍被占用，请在任务管理器中结束软件后重试。")
 
 
 def shortcut_paths():
@@ -205,6 +307,8 @@ class Installer:
             if not bundle.exists():
                 raise FileNotFoundError("安装数据包缺失")
 
+            self.set_progress(1, "正在关闭运行中的旧版本")
+            close_running_installed_app(target)
             self.set_progress(2, "正在检查安装包")
             extract_bundle(bundle, target, self.set_progress)
 
@@ -289,6 +393,9 @@ def uninstall(install_dir):
 
 
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--close-running-test":
+        close_running_installed_app(Path(sys.argv[2]).resolve())
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "--self-test":
         with tempfile.TemporaryDirectory(prefix="LiveAutoClipper-setup-test-") as temporary:
             target = Path(temporary).resolve()
@@ -297,6 +404,12 @@ def main():
                 target / MAIN_EXE,
                 target / UNINSTALL_EXE,
                 target / "runtime" / "python" / "python.exe",
+                target / "tools" / "ffmpeg" / "ffmpeg.exe",
+                target / "tools" / "ffmpeg" / "ffprobe.exe",
+                target / "tools" / "node" / "node.exe",
+                target / "scripts" / "start_record.ps1",
+                target / "scripts" / "setup_environment.ps1",
+                target / "scripts" / "burn_subtitles.ps1",
                 target / "_internal" / "pythonnet" / "runtime" / "Python.Runtime.dll",
             ]
             if not all(path.exists() and path.stat().st_size > 0 for path in required):
@@ -304,6 +417,21 @@ def main():
             result = run_hidden([str(target / MAIN_EXE), "--self-test"])
             if result.returncode != 0:
                 raise RuntimeError(f"Application self-test failed: {result.returncode}")
+            setup_result = run_hidden(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(target / "scripts" / "setup_environment.ps1"),
+                    "-ValidateOnly",
+                ]
+            )
+            if setup_result.returncode != 0:
+                raise RuntimeError(
+                    f"Bundled runtime validation failed: {setup_result.returncode}"
+                )
         return
     if len(sys.argv) >= 3 and sys.argv[1] == "--uninstall":
         uninstall(sys.argv[2])

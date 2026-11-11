@@ -315,6 +315,47 @@
             </div>
           </section>
 
+          <section class="panel" id="subtitle-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>字幕视频</h2>
+                <p>选择已绑定时间轴文稿的视频，把字幕直接写入画面并导出 MP4。</p>
+              </div>
+              <span class="badge green">硬字幕</span>
+            </div>
+            <label class="full-field">
+              <span>字幕对应视频</span>
+              <select id="subtitle-video-select">
+                <option value="">请先刷新录制文件列表</option>
+              </select>
+            </label>
+            <div class="form-grid">
+              <label>
+                <span>字幕字号</span>
+                <input id="subtitle-font-size" type="number" min="16" max="64" value="26" />
+              </label>
+              <label>
+                <span>字幕位置</span>
+                <select id="subtitle-position">
+                  <option value="bottom">底部</option>
+                  <option value="top">顶部</option>
+                </select>
+              </label>
+              <label>
+                <span>字幕颜色</span>
+                <select id="subtitle-color">
+                  <option value="white">白色</option>
+                  <option value="yellow">黄色</option>
+                </select>
+              </label>
+            </div>
+            <div class="split-actions">
+              <button class="secondary-button" type="button" id="refresh-subtitle-videos">刷新视频</button>
+              <button class="success-button" type="button" id="burn-subtitles-btn">导出字幕视频</button>
+              <button class="secondary-button" type="button" data-folder="subtitled">打开字幕视频</button>
+            </div>
+          </section>
+
           <section class="panel task-panel">
             <div class="panel-heading">
               <div>
@@ -337,6 +378,7 @@
               <li class="step"><span>2</span><div><strong>开始录制</strong><small>保存到 records</small></div></li>
               <li class="step"><span>3</span><div><strong>合并转写</strong><small>生成 latest_timed_text.md</small></div></li>
               <li class="step"><span>4</span><div><strong>剪出片段</strong><small>导出到 clips</small></div></li>
+              <li class="step"><span>5</span><div><strong>字幕视频</strong><small>导出到 subtitled</small></div></li>
             </ol>
           </section>
 
@@ -352,6 +394,7 @@
               <button type="button" data-folder="transcripts"><span>transcripts</span><small>转写文稿</small><b>→</b></button>
               <button type="button" data-folder="merged"><span>merged</span><small>合并视频</small><b>→</b></button>
               <button type="button" data-folder="clips"><span>clips</span><small>剪辑成品</small><b>→</b></button>
+              <button type="button" data-folder="subtitled"><span>subtitled</span><small>字幕视频</small><b>→</b></button>
             </div>
           </section>
 

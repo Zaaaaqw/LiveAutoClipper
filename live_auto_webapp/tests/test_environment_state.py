@@ -20,6 +20,7 @@ class EnvironmentStateTests(unittest.TestCase):
                 root / "runtime" / "python" / "python.exe",
                 root / "tools" / "ffmpeg" / "ffmpeg.exe",
                 root / "tools" / "ffmpeg" / "ffprobe.exe",
+                root / "tools" / "node" / "node.exe",
                 root / "DouyinLiveRecorder" / ".venv" / "Scripts" / "python.exe",
                 root / "FunClip" / ".venv" / "Scripts" / "python.exe",
             ]
